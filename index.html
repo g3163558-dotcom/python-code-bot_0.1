@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Python Code Ny IDE</title>
+    <!-- Библиотеки -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.23.4/ace.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.23.4/ext-language_tools.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/skulpt@1.2.0/dist/skulpt.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/skulpt@1.2.0/dist/skulpt-stdlib.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+        :root {
+            --bg-main: #1e1f22;
+            --bg-sidebar: #2b2d30;
+            --bg-tabs: #2b2d30;
+            --accent-blue: #3574f0;
+            --border-color: #393b40;
+            --text-main: #bcbec4;
+            --text-dim: #717273;
+            --tab-active: #1e1f22;
+            --tab-inactive: #2b2d30;
+        }
+
+        body { 
+            background-color: var(--bg-main); 
+            color: var(--text-main); 
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            margin: 0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #editor { flex: 1; width: 100%; font-size: 14px; background: var(--bg-main); }
+        
+        #sidebar { transition: transform 0.3s ease, width 0.3s ease; }
+        
+        .sidebar-item {
+            padding: 8px 16px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            color: var(--text-main);
+            white-space: nowrap;
+            overflow: hidden;
+        }
+        .sidebar-item.active { background-color: #2e436e; }
+        .sidebar-item:hover:not(.active) { background-color: #323438; }
+
+        .tabs-container {
+            display: flex;
+            background: var(--bg-tabs);
+            height: 38px;
+            border-bottom: 1px solid #1e1f22;
+            overflow-x: auto;
+        }
+        .tabs-container::-webkit-scrollbar { display: none; }
+        
+        .tab-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 0 12px;
+            height: 100%;
+            background: var(--tab-inactive);
+            border-right: 1px solid #1e1f22;
+            color: #8a8a8a;
+            font-size: 12px;
+            cursor: pointer;
+            user-select: none;
+            position: relative;
+            min-width: 120px;
+        }
+        .tab-item.active {
+            background: var(--tab-active);
+            color: #dfe1e5;
+        }
+        .tab-item.active::after {
+            content: '';
+            position: absolute;
+            bottom: 0; left: 0; right: 0; height: 2px;
+            background: var(--accent-blue);
+        }
+        .tab-close {
+            font-size: 10px;
+            margin-left: auto;
+            padding: 4px;
+            border-radius: 3px;
+            opacity: 0.6;
+        }
+        .tab-close:hover { background: rgba(255,255,255,0.1); opacity: 1; }
+
+        #console-box {
+            background: #1e1f22;
+            border-top: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+        }
+
+        #preview-container {
+            position: absolute;
+            right: 0;
+            top: 0;
+            bottom: 0;
+            width: 450px;
+            min-width: 200px;
+            max-width: 95vw;
+            background: #1e1f22;
+            border-left: 2px solid var(--border-color);
+            display: none;
+            flex-direction: column;
+            z-index: 40;
+        }
+
+        .resizer-v { height: 4px; cursor: ns-resize; width: 100%; background: transparent; transition: background 0.2s; z-index: 50; }
+        .resizer-v:hover { background: var(--accent-blue); }
+        .resizer-h { width: 4px; cursor: ew-resize; height: 100%; background: transparent; transition: background 0.2s; z-index: 50; }
+        .resizer-h:hover { background: var(--accent-blue); }
+
+        #preview-resizer {
+            position: absolute;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            width: 6px;
+            cursor: ew-resize;
+            background: transparent;
+            z-index: 60;
+        }
+        #preview-resizer:hover { background: var(--accent-blue); }
+
+        #resize-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            cursor: inherit;
+        }
+        
+        iframe { border: none; width: 100%; height: 100%; background: white; }
+
+        body.mobile-mode #sidebar {
+            position: fixed;
+            left: 0;
+            top: 40px;
+            bottom: 0;
+            z-index: 100;
+            transform: translateX(-100%);
+            box-shadow: 10px 0 30px rgba(0,0,0,0.5);
+        }
+        body.mobile-mode #sidebar.open { transform: translateX(0); }
+        body.mobile-mode #preview-container {
+            width: 100% !important;
+            max-width: 100vw !important;
+            border-left: none;
+        }
+
+        #mobile-menu-btn { display: none; }
+        body.mobile-mode #mobile-menu-btn { display: block; }
+    </style>
+</head>
+<body onclick="hideContextMenu()">
+
+    <div id="resize-overlay"></div>
+
+    <header class="h-10 bg-[#2b2d30] border-b border-[#1e1f22] flex items-center justify-between px-3 shrink-0">
+        <div class="flex items-center gap-2">
+            <button id="mobile-menu-btn" onclick="toggleSidebar()" class="text-gray-400 p-2">
+                <i class="fas fa-bars"></i>
+            </button>
+            <div class="flex items-center gap-1.5">
+                <div class="w-6 h-6 bg-[#3574f0] rounded flex items-center justify-center text-[10px] font-bold text-white">NY</div>
+                <span class="text-xs font-semibold text-[#dfe1e5] hidden sm:inline">Python Ny</span>
+            </div>
+            <button id="run-btn" onclick="handleRunClick()" class="bg-[#59a869] hover:bg-[#4ea05d] text-white px-3 py-1 rounded text-[11px] font-bold flex items-center gap-1.5 ml-2 transition-all active:scale-95">
+                <i class="fas fa-play"></i> <span>Run</span>
+            </button>
+            <button onclick="showFileDialog('create')" class="bg-[#393b40] hover:bg-[#4e5157] text-[#dfe1e5] px-2 py-1 rounded text-[11px]">
+                <i class="fas fa-plus"></i>
+            </button>
+        </div>
+        
+        <div class="flex items-center gap-3 text-[11px] text-gray-400">
+            <div class="hidden md:flex items-center gap-3 mr-2">
+                <a href="https://t.me/python_code_ny" target="_blank" class="hover:text-white flex items-center gap-1">
+                    <i class="fab fa-telegram"></i> Канал
+                </a>
+                <a href="https://t.me/python_code_ny_bot" target="_blank" class="hover:text-white flex items-center gap-1">
+                    <i class="fas fa-robot"></i> Бот
+                </a>
+            </div>
+            <button onclick="toggleDeviceMode()" class="bg-[#393b40] px-2 py-1 rounded flex items-center gap-1.5 hover:text-white transition-colors">
+                <i id="mode-icon" class="fas fa-desktop"></i> <span id="mode-text">Desktop</span>
+            </button>
+        </div>
+    </header>
+
+    <div class="flex flex-1 overflow-hidden relative">
+        <aside id="sidebar" class="w-52 min-w-[150px] max-w-[400px] bg-[#2b2d30] border-r border-[#1e1f22] flex flex-col select-none shrink-0 relative">
+            <div class="p-3 text-[10px] font-bold text-[#717273] uppercase tracking-wider flex justify-between items-center">
+                <span>Проводник</span>
+                <div class="md:hidden flex gap-2 text-xs">
+                     <a href="https://t.me/python_code_ny" target="_blank"><i class="fab fa-telegram"></i></a>
+                     <a href="https://t.me/python_code_ny_bot" target="_blank"><i class="fas fa-robot"></i></a>
+                </div>
+            </div>
+            <div id="file-list" class="flex-1 overflow-y-auto"></div>
+            <div class="resizer-h absolute right-0 top-0" id="sidebar-resizer"></div>
+        </aside>
+
+        <main class="flex-1 flex flex-col min-w-0 relative bg-[#1e1f22]">
+            <div id="tabs" class="tabs-container"></div>
+            
+            <div class="flex-1 flex flex-col relative overflow-hidden">
+                <div id="editor"></div>
+
+                <div id="console-box" class="h-44 min-h-[38px] max-h-[80vh] shrink-0 relative">
+                    <div class="resizer-v" id="console-resizer"></div>
+                    <div class="h-8 bg-[#2b2d30] px-3 flex items-center justify-between border-b border-[#1e1f22]">
+                        <span class="text-[10px] font-bold text-[#717273] uppercase">консоль</span>
+                        <div class="flex items-center gap-3">
+                            <button onclick="clearConsole()" title="Очистить"><i class="fas fa-trash text-[10px] text-gray-500"></i></button>
+                        </div>
+                    </div>
+                    <div id="console" class="flex-1 overflow-y-auto p-3 font-mono text-[13px] leading-tight text-[#dfe1e5]"></div>
+                </div>
+
+                <div id="preview-container">
+                    <div id="preview-resizer"></div>
+                    <div class="h-8 bg-[#2b2d30] px-3 flex items-center justify-between border-b border-[#1e1f22]">
+                        <span id="preview-title" class="text-[10px] font-bold text-red-500 uppercase">PREVIEW</span>
+                        <button onclick="closePreview()"><i class="fas fa-times text-gray-500 text-[12px]"></i></button>
+                    </div>
+                    <div id="preview-content" class="flex-1 bg-white overflow-hidden relative"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Context Menu -->
+    <div id="ctx-menu" class="hidden fixed bg-[#2b2d30] border border-[#4e5157] rounded shadow-xl z-[110] py-1 text-xs text-white min-w-[140px]">
+        <div class="px-3 py-1.5 hover:bg-[#3574f0] cursor-pointer" onclick="showFileDialog('rename')">Переименовать</div>
+        <div class="px-3 py-1.5 hover:bg-red-600 cursor-pointer" onclick="deleteFile()">Удалить</div>
+    </div>
+
+    <!-- Modal -->
+    <div id="modal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[200]">
+        <div class="bg-[#2b2d30] p-5 rounded-lg border border-[#4e5157] w-72 shadow-2xl">
+            <h3 id="modal-title" class="text-white text-sm font-semibold mb-3">Название</h3>
+            <input type="text" id="modal-input" class="w-full bg-[#1e1f22] border border-[#4e5157] rounded p-2 text-white text-sm outline-none focus:border-blue-500 mb-4">
+            <div class="flex justify-end gap-2">
+                <button onclick="closeModal()" class="text-gray-400 hover:text-white px-2 py-1 text-xs">Отмена</button>
+                <button id="modal-confirm" class="bg-blue-600 hover:bg-blue-500 px-4 py-1 rounded text-white text-xs font-bold">Ок</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const STORAGE_KEY = 'pyny_v3_tabs';
+        let files = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {
+            'main.py': "import turtle\n\nt = turtle.Turtle()\nt.speed(0)\nt.color('blue')\n\nfor i in range(100):\n    t.forward(i)\n    t.left(91)\n\nprint('Done!')",
+            'index.html': "<!DOCTYPE html>\n<html>\n<body style='background: #f0f0f0; padding: 20px; font-family: sans-serif;'>\n  <h1>Привет!</h1>\n  <p>Это HTML предпросмотр.</p>\n  <button onclick='alert(\"Работает!\")'>Нажми</button>\n</body>\n</html>"
+        };
+        let openFiles = JSON.parse(localStorage.getItem('pyny_open_files')) || ['main.py'];
+        let currentFile = openFiles[0] || 'main.py';
+        let isRunning = false;
+        let stopRequested = false;
+        let menuTarget = '';
+
+        const editor = ace.edit("editor");
+        editor.setTheme("ace/theme/one_dark");
+        editor.setOptions({
+            enableBasicAutocompletion: true,
+            enableLiveAutocompletion: true,
+            fontSize: "14px",
+            fontFamily: "'JetBrains Mono', monospace",
+            showPrintMargin: false,
+            useSoftTabs: true
+        });
+
+        function save() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(files));
+            localStorage.setItem('pyny_open_files', JSON.stringify(openFiles));
+        }
+
+        function getFileIcon(name) {
+            if (name.endsWith('.py')) return 'fab fa-python text-blue-400';
+            if (name.endsWith('.html')) return 'fas fa-code text-orange-400';
+            return 'far fa-file-code';
+        }
+
+        function renderSidebar() {
+            const list = document.getElementById('file-list');
+            list.innerHTML = '';
+            Object.keys(files).sort().forEach(name => {
+                const el = document.createElement('div');
+                el.className = `sidebar-item ${name === currentFile ? 'active' : ''}`;
+                el.innerHTML = `<i class="${getFileIcon(name)}"></i> <span>${name}</span>`;
+                el.onclick = () => { openFile(name); if(document.body.classList.contains('mobile-mode')) toggleSidebar(); };
+                el.oncontextmenu = (e) => { e.preventDefault(); menuTarget = name; showContextMenu(e); };
+                list.appendChild(el);
+            });
+        }
+
+        function renderTabs() {
+            const container = document.getElementById('tabs');
+            container.innerHTML = '';
+            openFiles.forEach(name => {
+                const tab = document.createElement('div');
+                tab.className = `tab-item ${name === currentFile ? 'active' : ''}`;
+                tab.innerHTML = `
+                    <i class="${getFileIcon(name)}"></i>
+                    <span class="truncate max-w-[80px]">${name}</span>
+                    <i class="fas fa-times tab-close" onclick="closeFile(event, '${name}')"></i>
+                `;
+                tab.onclick = () => switchFile(name);
+                container.appendChild(tab);
+            });
+        }
+
+        function openFile(name) {
+            if (!openFiles.includes(name)) openFiles.push(name);
+            switchFile(name);
+        }
+
+        function switchFile(name) {
+            files[currentFile] = editor.getValue();
+            currentFile = name;
+            editor.setValue(files[name] || "", -1);
+            editor.session.setMode(name.endsWith('.html') ? "ace/mode/html" : "ace/mode/python");
+            renderSidebar();
+            renderTabs();
+            save();
+        }
+
+        function closeFile(e, name) {
+            e.stopPropagation();
+            openFiles = openFiles.filter(f => f !== name);
+            if (currentFile === name) currentFile = openFiles[0] || Object.keys(files)[0];
+            if (!openFiles.includes(currentFile)) openFiles.push(currentFile);
+            switchFile(currentFile);
+        }
+
+        function outf(text) {
+            const c = document.getElementById('console');
+            const s = document.createElement('span');
+            s.innerText = text;
+            c.appendChild(s);
+            c.scrollTop = c.scrollHeight;
+        }
+
+        function handleRunClick() {
+            if (currentFile.endsWith('.html')) {
+                runHtml();
+            } else {
+                isRunning ? stopCode() : runPython();
+            }
+        }
+
+        function runHtml() {
+            const content = editor.getValue();
+            document.getElementById('preview-container').style.display = 'flex';
+            document.getElementById('preview-title').innerText = "HTML PREVIEW";
+            document.getElementById('preview-title').className = "text-[10px] font-bold text-orange-400 uppercase";
+            
+            const viewer = document.getElementById('preview-content');
+            viewer.innerHTML = '<iframe id="html-frame"></iframe>';
+            const frame = document.getElementById('html-frame');
+            const doc = frame.contentDocument || frame.contentWindow.document;
+            doc.open();
+            doc.write(content);
+            doc.close();
+        }
+
+        function runPython() {
+            // Очистка кода от лишних пустых строк и невидимых символов, 
+            // которые могут вызвать SyntaxError: bad input
+            let code = editor.getValue().trim();
+            if (!code) {
+                outf("\nОшибка: Нельзя запустить пустой файл.\n");
+                return;
+            }
+
+            clearConsole();
+            updateRunBtn(true);
+            stopRequested = false;
+
+            if (code.includes('turtle')) {
+                document.getElementById('preview-container').style.display = 'flex';
+                document.getElementById('preview-title').innerText = "TURTLE GRAPHICS";
+                document.getElementById('preview-title').className = "text-[10px] font-bold text-red-500 uppercase";
+                document.getElementById('preview-content').innerHTML = '<div id="turtle-canvas" style="width:100%; height:100%"></div>';
+                Sk.TurtleGraphics = { target: 'turtle-canvas' };
+            }
+
+            Sk.configure({
+                output: outf,
+                read: (x) => {
+                    if (Sk.builtinFiles === undefined || Sk.builtinFiles["files"][x] === undefined) throw "File not found";
+                    return Sk.builtinFiles["files"][x];
+                },
+                execLimit: 60000,
+                yieldLimit: 10
+            });
+
+            const mainPromise = Sk.misceval.asyncToPromise(() => {
+                return Sk.importMainWithBody("<stdin>", false, code, true);
+            }, {
+                "*" : () => { if (stopRequested) throw new Sk.builtin.SystemExit("Stop"); }
+            });
+
+            mainPromise.then(() => updateRunBtn(false))
+            .catch(e => {
+                updateRunBtn(false);
+                if (stopRequested) return;
+                // Более понятный вывод ошибки
+                let errorMsg = e.toString();
+                if (errorMsg.includes("bad input")) {
+                    outf("\n[Python Error] Ошибка синтаксиса на строке 1. \nВозможно, в коде есть невидимые символы или пустая первая строка.\n");
+                } else {
+                    outf("\nОшибка: " + errorMsg + "\n");
+                }
+            });
+        }
+
+        function stopCode() {
+            stopRequested = true;
+            updateRunBtn(false);
+            outf("\n[Выполнение остановлено]\n");
+        }
+
+        function updateRunBtn(state) {
+            isRunning = state;
+            const btn = document.getElementById('run-btn');
+            btn.innerHTML = state ? '<i class="fas fa-stop"></i> <span class="hidden sm:inline">Stop</span>' : '<i class="fas fa-play"></i> <span class="hidden sm:inline">Run</span>';
+            btn.className = state ? "bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-[11px] font-bold flex items-center gap-1.5 ml-2" : "bg-[#59a869] hover:bg-[#4ea05d] text-white px-3 py-1 rounded text-[11px] font-bold flex items-center gap-1.5 ml-2";
+        }
+
+        function clearConsole() { document.getElementById('console').innerHTML = ''; }
+        function closePreview() { document.getElementById('preview-container').style.display = 'none'; }
+
+        const overlay = document.getElementById('resize-overlay');
+        function setupResizer(resizerId, targetId, direction, property) {
+            const resizer = document.getElementById(resizerId);
+            const target = document.getElementById(targetId);
+            if (!resizer || !target) return;
+            
+            resizer.addEventListener('mousedown', (e) => {
+                overlay.style.display = 'block';
+                const startPos = direction === 'v' ? e.clientY : e.clientX;
+                const startVal = direction === 'v' ? target.offsetHeight : target.offsetWidth;
+                const onMove = (me) => {
+                    const currentPos = direction === 'v' ? me.clientY : me.clientX;
+                    let delta = startPos - currentPos;
+                    if (resizerId === 'sidebar-resizer') delta = currentPos - startPos;
+                    target.style[property] = (startVal + delta) + 'px';
+                    editor.resize();
+                };
+                const onUp = () => {
+                    overlay.style.display = 'none';
+                    document.removeEventListener('mousemove', onMove);
+                    document.removeEventListener('mouseup', onUp);
+                };
+                document.addEventListener('mousemove', onMove);
+                document.addEventListener('mouseup', onUp);
+            });
+        }
+
+        setupResizer('console-resizer', 'console-box', 'v', 'height');
+        setupResizer('sidebar-resizer', 'sidebar', 'h', 'width');
+        setupResizer('preview-resizer', 'preview-container', 'h', 'width');
+
+        function toggleDeviceMode() {
+            const isDesktop = document.getElementById('mode-text').innerText === 'Desktop';
+            document.body.classList.toggle('mobile-mode', isDesktop);
+            document.getElementById('mode-text').innerText = isDesktop ? 'Mobile' : 'Desktop';
+            document.getElementById('mode-icon').className = isDesktop ? 'fas fa-mobile-alt' : 'fas fa-desktop';
+            
+            if (isDesktop) {
+                 editor.setFontSize("16px");
+                 document.getElementById('sidebar').style.width = '240px';
+                 document.getElementById('sidebar').classList.remove('open');
+            } else {
+                 editor.setFontSize("14px");
+                 document.getElementById('sidebar').style.width = '100%';
+                 document.getElementById('sidebar').classList.remove('open');
+            }
+            editor.resize();
+        }
+
+        function toggleSidebar() {
+            document.getElementById('sidebar').classList.toggle('open');
+        }
+
+        function showFileDialog(type) {
+            const m = document.getElementById('modal');
+            document.getElementById('modal-title').innerText = type === 'create' ? 'Новый файл' : 'Переименовать';
+            document.getElementById('modal-input').value = type === 'create' ? 'script.py' : menuTarget;
+            m.classList.remove('hidden');
+            document.getElementById('modal-input').focus();
+            document.getElementById('modal-confirm').onclick = () => {
+                const name = document.getElementById('modal-input').value.trim();
+                if (!name) return;
+                if (type === 'create') { files[name] = ""; openFile(name); }
+                else {
+                    files[name] = files[menuTarget];
+                    delete files[menuTarget];
+                    openFiles = openFiles.map(f => f === menuTarget ? name : f);
+                    if (currentFile === menuTarget) currentFile = name;
+                }
+                closeModal(); renderSidebar(); renderTabs(); save();
+            };
+        }
+        function closeModal() { document.getElementById('modal').classList.add('hidden'); }
+        function showContextMenu(e) {
+            const m = document.getElementById('ctx-menu');
+            m.style.left = e.pageX + 'px'; m.style.top = e.pageY + 'px';
+            m.classList.remove('hidden');
+        }
+        function hideContextMenu() { document.getElementById('ctx-menu').classList.add('hidden'); }
+        function deleteFile() {
+            if (Object.keys(files).length > 1) {
+                delete files[menuTarget];
+                openFiles = openFiles.filter(f => f !== menuTarget);
+                if (currentFile === menuTarget) currentFile = openFiles[0] || Object.keys(files)[0];
+                switchFile(currentFile);
+            }
+        }
+
+        window.onload = () => { renderSidebar(); renderTabs(); switchFile(currentFile); };
+    </script>
+</body>
+</html>
